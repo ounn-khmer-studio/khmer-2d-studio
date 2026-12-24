@@ -1,3 +1,4 @@
+import threading
 import asyncio, base64, hmac, concurrent.futures, io, json, math, os, random, re, secrets, subprocess, time, urllib.parse, uuid, wave
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -6897,7 +6898,7 @@ def start_generation(req: VideoRequest):
     payload["fal_api_key"] = effective_fal
     job_id = str(uuid.uuid4())[:8]
     jobs_db[job_id] = {"status": "queued", "progress": 0, "message": "កំពុងដាក់ចូលជួរ..."}
-    process_video_job.spawn(job_id, payload)
+    threading.Thread(target=process_video_job, args=(job_id, payload), daemon=True).start()
     return {"job_id": job_id}
 
 
@@ -6925,7 +6926,6 @@ def download_video(job_id: str):
 
 
 # [RAILWAY_REMOVED] @app.function(image=image, volumes={"/outputs": video_volume})
-@modal.asgi_app()
 def fastapi_app():
     return web_app
 
@@ -7229,4 +7229,4 @@ def _doc_patch_ass_text_v4(text: str, play_res_x: int = 1080, play_res_y: int = 
 
 
 def _detect_historical_era(topic: str, wiki_query: str = "", narration: str = "") -> dict:
-    return _detect_historical_era_safe(topic, wiki_query, narration)S
+    return _detect_historical_era_safe(topic, wiki_query, narration)
