@@ -6263,6 +6263,7 @@ def process_video_job(job_id: str, req_data: dict):
 # [RAILWAY_REMOVED]         video_volume.commit()
         jobs_db[job_id] = {"status": "completed", "progress": 100, "message": f"រួចរាល់ហើយ! ({len(scenes)} ឈុត){fb_warn} បងអាចមើល ឬទាញយកវីដេអូបាន។"}
     except Exception as e:
+        import traceback as _tb; print('[JOB_ERR_TB]\n' + _tb.format_exc(), flush=True); e = Exception(f'except Exception as e: | ' + _tb.format_exc().splitlines()[-1])
         jobs_db[job_id] = {"status": "failed", "progress": 0, "message": f"មានបញ្ហា៖ {str(e)}"}
 
 
