@@ -5723,7 +5723,7 @@ def _generate_safe_copyright_free_bgm(out_wav_path: str, duration: float = 24.0,
         wf.writeframes(np.clip(sig * 32767.0, -32768, 32767).astype(np.int16).tobytes())
 
 
-@app.function(image=image, cpu=8.0, memory=16384, timeout=2400, volumes={"/outputs": video_volume}, secrets=[modal.Secret.from_name("video-tool-secrets")])
+# [RAILWAY_REMOVED] @app.function(image=image, cpu=8.0, memory=16384, timeout=2400, volumes={"/outputs": video_volume}, secrets=[modal.Secret.from_name("video-tool-secrets")])
 def process_video_job(job_id: str, req_data: dict):
     # V4_PROCESS_VIDEO_JOB_START
     try:
@@ -5805,7 +5805,7 @@ def process_video_job(job_id: str, req_data: dict):
             song_path = str(work_dir / "mv_song.mp3")
             used_custom_audio = False
             if mv_audio_id and re.match(r"^mv_audio_[a-f0-9]{6,18}\.(mp3|wav|m4a|ogg|aac|flac)$", mv_audio_id):
-                video_volume.reload()
+# [RAILWAY_REMOVED]                 video_volume.reload()
                 cand_audio = f"/outputs/{mv_audio_id}"
                 if os.path.exists(cand_audio) and os.path.getsize(cand_audio) > 2000:
                     subprocess.run(
@@ -6005,7 +6005,7 @@ def process_video_job(job_id: str, req_data: dict):
             raw_mv = str(work_dir / "mv_raw.mp4")
             subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(c_file), "-c", "copy", raw_mv], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             subprocess.run(["ffmpeg", "-y", "-i", raw_mv, "-i", song_path, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", f"/outputs/{job_id}.mp4"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            video_volume.commit()
+# [RAILWAY_REMOVED]             video_volume.commit()
             mode_tag = "MP3 ផ្ទាល់ខ្លួន" if used_custom_audio else ("អានកំណាព្យ+ភ្លេង" if eff_audio_mode == "poem_voice_bgm" else "Instrumental")
             ai_tag = "" if mv_fb_warn else f" • ✨ AI ទំនុក & ប្លង់ថ្មី{auto_expanded_note}"
             jobs_db[job_id] = {"status": "completed", "progress": 100, "message": f"🎉 MV រួចរាល់ហើយ! ({len(mv_scenes)} ឈុត • {int(round(total_dur))}s • {mode_tag}{ai_tag}){mv_fb_warn} បងអាចមើល ឬទាញយកបាន។"}
@@ -6234,7 +6234,7 @@ def process_video_job(job_id: str, req_data: dict):
         _generate_safe_copyright_free_bgm(bgm_path, duration=24.0, mood=top_mood)
 
         subprocess.run(["ffmpeg", "-y", "-i", raw_c, "-stream_loop", "-1", "-i", bgm_path, "-filter_complex", "[0:a]volume=1.0[va];[1:a]volume=0.14[ba];[va][ba]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]", "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", f"/outputs/{job_id}.mp4"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        video_volume.commit()
+# [RAILWAY_REMOVED]         video_volume.commit()
         jobs_db[job_id] = {"status": "completed", "progress": 100, "message": f"រួចរាល់ហើយ! ({len(scenes)} ឈុត){fb_warn} បងអាចមើល ឬទាញយកវីដេអូបាន។"}
     except Exception as e:
         jobs_db[job_id] = {"status": "failed", "progress": 0, "message": f"មានបញ្ហា៖ {str(e)}"}
@@ -6848,7 +6848,7 @@ async def upload_mv_audio(request: Request):
     audio_id = f"mv_audio_{secrets.token_hex(6)}{ext}"
     out_p = f"/outputs/{audio_id}"
     Path(out_p).write_bytes(raw)
-    video_volume.commit()
+# [RAILWAY_REMOVED]     video_volume.commit()
     return {"audio_id": audio_id, "filename": orig_name, "size": len(raw)}
 
 
@@ -6917,14 +6917,14 @@ def check_status(job_id: str):
 def download_video(job_id: str):
     if not _JOB_ID_RE.match((job_id or "").strip()):
         raise HTTPException(status_code=400, detail="លេខសម្គាល់ការងារមិនត្រឹមត្រូវទេ")
-    video_volume.reload()
+# [RAILWAY_REMOVED]     video_volume.reload()
     file_path = f"/outputs/{job_id}.mp4"
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="រកមិនឃើញវីដេអូទេ")
     return FileResponse(file_path, media_type="video/mp4", filename=f"Khmer2D_{job_id}.mp4")
 
 
-@app.function(image=image, volumes={"/outputs": video_volume})
+# [RAILWAY_REMOVED] @app.function(image=image, volumes={"/outputs": video_volume})
 @modal.asgi_app()
 def fastapi_app():
     return web_app
@@ -7229,4 +7229,4 @@ def _doc_patch_ass_text_v4(text: str, play_res_x: int = 1080, play_res_y: int = 
 
 
 def _detect_historical_era(topic: str, wiki_query: str = "", narration: str = "") -> dict:
-    return _detect_historical_era_safe(topic, wiki_query, narration)
+    return _detect_historical_era_safe(topic, wiki_query, narration)S
