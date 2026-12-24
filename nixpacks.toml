@@ -1,3 +1,6 @@
 [phases.setup]
 nixPkgs = ["...", "ffmpeg", "fontconfig", "librsvg"]
 aptPkgs = ["...", "fonts-noto-core"]
+
+[phases.install]
+cmds = ["...", "/opt/venv/bin/playwright install --with-deps chromium"]
