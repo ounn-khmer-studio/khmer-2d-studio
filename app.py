@@ -1,5 +1,4 @@
 import threading
-import traceback
 import asyncio, base64, hmac, concurrent.futures, io, json, math, os, random, re, secrets, subprocess, time, urllib.parse, uuid, wave
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -22,7 +21,6 @@ DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR / "storage"))
 OUTPUT_DIR = DATA_DIR / "outputs"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-Path("/outputs").mkdir(exist_ok=True)  # finished videos and uploads
 
 JOBS_FILE = DATA_DIR / "jobs_db.json"
 LICENSES_FILE = DATA_DIR / "licenses_db.json"
@@ -1814,27 +1812,6 @@ svg#stage{{width:{width}px;height:{height}px;display:block;}}
 </body></html>"""
 
 
-# One scene at a time across all jobs: parallel Chromium renders run out of memory on a 1 GB instance.
-_RENDER_SLOTS = threading.Semaphore(max(1, int(os.getenv("RENDER_WORKERS", "1"))))
-
-
-def _with_scene_error(render, scene_meta: dict, label: str):
-    try:
-        with _RENDER_SLOTS:
-            return render(scene_meta)
-    except Exception as e:
-        raise RuntimeError(f"{label} បរាជ័យនៅឈុតទី {scene_meta['idx'] + 1}: {type(e).__name__}: {e}") from e
-
-
-def _require_ffmpeg_output(proc, out_path: str, min_bytes: int) -> None:
-    rc = proc.wait()
-    if rc != 0:
-        err_tail = (proc.stderr.read() or b"").decode("utf-8", errors="ignore")[-300:]
-        raise RuntimeError(f"ffmpeg rc={rc}: {err_tail}")
-    if not os.path.exists(out_path) or os.path.getsize(out_path) <= min_bytes:
-        raise RuntimeError("ffmpeg produced no video")
-
-
 def render_svg_motion_scene(audio_path: str, ass_path: Optional[str], out_path: str, duration: float, width: int, height: int, characters: list, custom_scene_svg: str = "", scene_idx: int = 0, logo_path: Optional[str] = None, logo_position: str = "top-right", bg_img_path: Optional[str] = None, hide_svg_chars: bool = False, art_style: str = "modern_2d") -> bool:
     try:
         from playwright.sync_api import sync_playwright
@@ -1878,12 +1855,10 @@ def render_svg_motion_scene(audio_path: str, ass_path: Optional[str], out_path: 
                 proc.stdin.close()
             except Exception:
                 pass
-        _require_ffmpeg_output(proc, out_path, 5000)
-        return True
+        return proc.wait() == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 5000
     except Exception as e:
         print(f"[SVG Motion Render Error] {e}")
-        traceback.print_exc()
-        raise
+        return False
 
 
 def _split_doc_caption_pages(text: str, language: str = "km", is_wide: bool = False, max_chars_override: Optional[int] = None) -> list[str]:
@@ -2247,7 +2222,6 @@ def render_history_doc_scene(
     logo_position: str = "top-right",
     bg_img_path: Optional[str] = None,
 ) -> bool:
-    proc = None
     try:
         from playwright.sync_api import sync_playwright
         fps = 16
@@ -2298,121 +2272,10 @@ def render_history_doc_scene(
                 proc.stdin.close()
             except Exception:
                 pass
-        _require_ffmpeg_output(proc, out_path, 5000)
-        return True
+        return proc.wait() == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 5000
     except Exception as e:
         print(f"[History Doc Render Error] {e}")
-        traceback.print_exc()
-        if proc and proc.poll() is None:
-            proc.kill()
-            proc.wait()
-        print(f"[History Doc Fallback s={scene_idx}] rendering a still frame with Pillow/ffmpeg")
-        return _render_history_doc_fallback(
-            audio_path, out_path, duration, width, height, scene, scene_idx, topic,
-            language=language, enable_subtitle=enable_subtitle, enable_dual_subtitle=enable_dual_subtitle,
-            logo_path=logo_path, logo_position=logo_position, bg_img_path=bg_img_path,
-        )
-
-
-def _render_history_doc_fallback(
-    audio_path: str,
-    out_path: str,
-    duration: float,
-    width: int,
-    height: int,
-    scene: dict,
-    scene_idx: int,
-    topic: str,
-    language: str = "km",
-    enable_subtitle: bool = True,
-    enable_dual_subtitle: bool = True,
-    logo_path: Optional[str] = None,
-    logo_position: str = "top-right",
-    bg_img_path: Optional[str] = None,
-) -> bool:
-    """Documentary scene without a browser: Pillow draws the background, libass draws the (Khmer) text."""
-    from PIL import Image, ImageDraw, ImageEnhance, ImageOps
-
-    if bg_img_path and os.path.exists(bg_img_path):
-        bg = ImageOps.fit(Image.open(bg_img_path).convert("RGB"), (width, height))
-        bg = ImageEnhance.Brightness(bg).enhance(0.6)
-    else:
-        bg = Image.new("RGB", (width, height))
-        draw = ImageDraw.Draw(bg)
-        for y in range(height):
-            t = y / height
-            draw.line([(0, y), (width, y)], fill=(int(34 - 24 * t), int(24 - 14 * t), int(30 - 16 * t)))
-        for y in (int(height * 0.28), int(height * 0.60)):
-            draw.rectangle([int(width * 0.2), y, int(width * 0.8), y + 3], fill=(245, 158, 11))
-    bg_png, ass_path = out_path + ".bg.png", out_path + ".ass"
-    bg.save(bg_png)
-
-    def clean(value) -> str:
-        return re.sub(r"[{}\\\s]+", " ", str(value or "")).strip()
-
-    def stamp(sec: float) -> str:
-        cs = int(round(sec * 100))
-        return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
-
-    place = re.sub(r"^(?:ប្រវត្តិ(?:សាស្ត្រ)?|history\s+of)\s*", "", clean(topic), flags=re.IGNORECASE) or clean(topic)
-    if language == "en":
-        main = scene.get("narration_en") or scene.get("narration") or scene.get("narration_km")
-        second = scene.get("narration_km")
-    else:
-        main = scene.get("narration_km") or scene.get("narration")
-        second = scene.get("narration_en")
-    title = clean(scene.get("doc_main_title")) or place[:36]
-    chapter = clean(scene.get("chapter_title"))
-    unit = min(width, height)
-    wide = width > height
-
-    def style(name: str, size: int, colour: str, align: int, margin_v: int) -> str:
-        return f"Style: {name},Noto Sans Khmer,{size},{colour},&H000000FF,&H00101010,&H80000000,1,0,0,0,100,100,0,0,1,2,1,{align},30,30,{margin_v},1"
-
-    events = []
-
-    def event(start: float, end: float, name: str, text: str) -> None:
-        events.append(f"Dialogue: 0,{stamp(start)},{stamp(end)},{name},,0,0,0,,{text}")
-
-    event(0, duration, "Title", title)
-    if chapter:
-        event(0, duration, "Chapter", chapter)
-    if enable_subtitle:
-        for text, name, limit in ((main, "Caption", 60 if wide else 34), (second if enable_dual_subtitle else "", "Second", 80 if wide else 44)):
-            pages = _split_doc_caption_pages(clean(text), language=language, is_wide=wide, max_chars_override=limit) if clean(text) else []
-            total = sum(len(p) for p in pages) or 1
-            start = 0.0
-            for page in pages:
-                end = start + duration * len(page) / total
-                event(start, end, name, clean(page))
-                start = end
-
-    ass = "\n".join(
-        ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}", "", "[V4+ Styles]",
-         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-         style("Title", unit // 14, "&H000B9EF5", 5, 0),
-         style("Chapter", unit // 28, "&H00FFFFFF", 8, height // 14),
-         style("Caption", unit // 22, "&H00FFFFFF", 2, height // 8),
-         style("Second", unit // 32, "&H008AE6FD", 2, height // 20),
-         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"] + events
-    )
-    Path(ass_path).write_text(ass, encoding="utf-8")
-
-    cmd = ["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", "16", "-i", bg_png, "-i", audio_path]
-    graph = f"[0:v]ass={ass_path}[v]"
-    if logo_path and os.path.exists(logo_path):
-        cmd.extend(["-i", logo_path])
-        x = "20" if logo_position.endswith("left") else "W-w-20"
-        y = "20" if logo_position.startswith("top") else "H-h-20"
-        graph = f"[0:v]ass={ass_path}[t];[t][2:v]overlay={x}:{y}[v]"
-    cmd.extend(["-filter_complex", graph, "-map", "[v]", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast",
-                "-tune", "stillimage", "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
-                "-t", str(duration), out_path])
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    _, err = proc.communicate(timeout=600)
-    if proc.returncode != 0 or not os.path.exists(out_path):
-        raise RuntimeError(f"ffmpeg rc={proc.returncode}: {err.decode('utf-8', errors='ignore')[-300:]}")
-    return True
+        return False
 
 
 def _build_map_explainer_html(
@@ -2773,12 +2636,10 @@ def render_map_explainer_scene(
                 proc.stdin.close()
             except Exception:
                 pass
-        _require_ffmpeg_output(proc, out_path, 5000)
-        return True
+        return proc.wait() == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 5000
     except Exception as e:
         print(f"[Map Explainer Render Error] {e}")
-        traceback.print_exc()
-        raise
+        return False
 
 
 def _is_suspect_graphic_or_false_color(pil_im) -> bool:
@@ -5788,12 +5649,18 @@ def render_mv_scene_clip(
                 proc.stdin.close()
             except Exception:
                 pass
-        _require_ffmpeg_output(proc, out_path, 4000)
-        return True
+        rc = proc.wait()
+        if rc != 0:
+            err_tail = ""
+            try:
+                err_tail = (proc.stderr.read() or b"").decode("utf-8", errors="ignore")[-240:]
+            except Exception:
+                pass
+            print(f"[MV FFmpeg rc={rc}] {err_tail}")
+        return rc == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 4000
     except Exception as e:
         print(f"[MV Scene Render Error] {e}")
-        traceback.print_exc()
-        raise
+        return False
 
 
 def _generate_safe_copyright_free_bgm(out_wav_path: str, duration: float = 24.0, mood: str = "calm"):
@@ -5858,6 +5725,57 @@ def _generate_safe_copyright_free_bgm(out_wav_path: str, duration: float = 24.0,
 
 
 # [RAILWAY_REMOVED] @app.function(image=image, cpu=8.0, memory=16384, timeout=2400, volumes={"/outputs": video_volume}, secrets=[modal.Secret.from_name("video-tool-secrets")])
+
+# === AUTO_MAP_GUARD_START ===
+MAP_REGISTRY = {
+    "battambang": {"label": "ខេត្តបាត់ដំបង", "lat": 13.0957, "lon": 103.2022},
+    "pailin": {"label": "ខេត្តប៉ៃលិន", "lat": 12.8489, "lon": 102.6093},
+    "siem_reap": {"label": "ខេត្តសៀមរាប", "lat": 13.3633, "lon": 103.8564},
+    "phnom_penh": {"label": "រាជធានីភ្នំពេញ", "lat": 11.5564, "lon": 104.9282},
+}
+
+ICON_BY_TOPIC = {
+    "history_admin": "assets/map_icons/admin_building.png",
+    "heritage_temple": "assets/map_icons/temple.png",
+    "geography_river": "assets/map_icons/river.png",
+}
+
+def is_valid_image_file(source) -> bool:
+    try:
+        from PIL import Image
+        if isinstance(source, (bytes, bytearray)):
+            if len(source) < 16:
+                return False
+            with Image.open(io.BytesIO(source)) as img:
+                img.verify()
+            return True
+        if isinstance(source, io.BytesIO):
+            pos = source.tell()
+            source.seek(0)
+            with Image.open(source) as img:
+                img.verify()
+            source.seek(pos)
+            return True
+        with Image.open(source) as img:
+            img.verify()
+        return True
+    except Exception:
+        return False
+
+def resolve_map_scene(scene: dict) -> dict:
+    loc_key = (scene.get("location_key") or "").strip().lower()
+    topic_key = (scene.get("topic_type") or "").strip().lower()
+    loc = MAP_REGISTRY.get(loc_key)
+    icon_path = ICON_BY_TOPIC.get(topic_key)
+    valid_icon = bool(icon_path and is_valid_image_file(icon_path))
+    return {
+        "location": loc,
+        "show_pin": loc is not None,
+        "icon_path": icon_path if (loc and valid_icon) else None,
+        "mode": "pin_with_icon" if (loc and valid_icon) else ("pin_only" if loc else "timeline_only"),
+    }
+# === AUTO_MAP_GUARD_END ===
+
 def process_video_job(job_id: str, req_data: dict):
     # V4_PROCESS_VIDEO_JOB_START
     try:
@@ -6124,7 +6042,7 @@ def process_video_job(job_id: str, req_data: dict):
 
             mv_done = 0
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-                futs = [executor.submit(_with_scene_error, _render_mv_one, sc, "MV Render") for sc in mv_scenes]
+                futs = [executor.submit(_render_mv_one, sc) for sc in mv_scenes]
                 for fut in concurrent.futures.as_completed(futs):
                     r_i, r_p = fut.result()
                     mv_clip_map[r_i] = r_p
@@ -6280,49 +6198,21 @@ def process_video_job(job_id: str, req_data: dict):
             except Exception:
                 pass
             # V3__RENDER_ONE_SCENE_END
-            idx = m["idx"]
-            use_bg_img = m["img_p"] if (bg_mode == "ai_photo" and os.path.exists(m["img_p"])) else None
-            if output_mode == "map_explainer":
-                ok = render_map_explainer_scene(
-                    m["audio_p"],
-                    m["clip_p"],
-                    m["dur"],
-                    vid_w,
-                    vid_h,
-                    scene=m["scene"],
-                    scene_idx=idx,
-                    total_scenes=len(scenes),
-                    topic=req_data["topic"],
-                    language=language,
-                    enable_subtitle=enable_subtitle,
-                    enable_dual_subtitle=enable_dual_subtitle,
-                    logo_path=logo_path,
-                    logo_position=req_data.get("logo_position", "top-right"),
-                    bg_img_path=use_bg_img,
-                )
-            elif output_mode == "history_doc":
-                ok = render_history_doc_scene(
-                    m["audio_p"],
-                    m["clip_p"],
-                    m["dur"],
-                    vid_w,
-                    vid_h,
-                    scene=m["scene"],
-                    scene_idx=idx,
-                    total_scenes=len(scenes),
-                    topic=req_data["topic"],
-                    language=language,
-                    enable_subtitle=enable_subtitle,
-                    enable_dual_subtitle=enable_dual_subtitle,
-                    logo_path=logo_path,
-                    logo_position=req_data.get("logo_position", "top-right"),
-                    bg_img_path=use_bg_img,
-                )
-            else:
-                if enable_subtitle:
+        idx = m["idx"]
+        _raw_img_p = m.get("img_p")
+        _valid_img_p = _raw_img_p if (isinstance(_raw_img_p, str) and os.path.exists(_raw_img_p) and is_valid_image_file(_raw_img_p)) else None
+        use_bg_img = _valid_img_p if (bg_mode == "ai_photo" and _valid_img_p) else None
+        _scene_obj = m.get("scene") if isinstance(m.get("scene"), dict) else {}
+        _map_resolved = resolve_map_scene({
+            "location_key": _scene_obj.get("location_key") or _scene_obj.get("location") or req_data.get("topic", ""),
+            "topic_type": _scene_obj.get("topic_type") or output_mode,
+        })
+        if _map_resolved.get("icon_path") and not _scene_obj.get("icon_path"):
+            _scene_obj["icon_path"] = _map_resolved["icon_path"]
+            if enable_subtitle:
                     create_karaoke_ass_subtitle(m["nar_txt"], m["dur"], m["ass_p"], m["word_timings"], language, vid_w, vid_h, subtitle_style=subtitle_style, secondary_text=m["sec_txt"])
-                is_human_poster = (output_mode == "ai_poster" and use_bg_img is not None)
-                ok = render_svg_motion_scene(
+                    is_human_poster = (output_mode == "ai_poster" and use_bg_img is not None)
+                    ok = render_svg_motion_scene(
                     m["audio_p"],
                     m["ass_p"] if enable_subtitle else None,
                     m["clip_p"],
@@ -6345,7 +6235,7 @@ def process_video_job(job_id: str, req_data: dict):
         done_count = 0
         clip_map = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-            futures = [executor.submit(_with_scene_error, _render_one_scene, m, "Render") for m in scene_meta]
+            futures = [executor.submit(_render_one_scene, m) for m in scene_meta]
             for fut in concurrent.futures.as_completed(futures):
                 r_idx, r_clip = fut.result()
                 clip_map[r_idx] = r_clip
