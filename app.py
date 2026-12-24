@@ -6217,44 +6217,44 @@ def process_video_job(job_id: str, req_data: dict):
             except Exception:
                 pass
             # V3__RENDER_ONE_SCENE_END
-        idx = m["idx"]
-        _raw_img_p = m.get("img_p")
-        _valid_img_p = _raw_img_p if (isinstance(_raw_img_p, str) and os.path.exists(_raw_img_p) and is_valid_image_file(_raw_img_p)) else None
-        use_bg_img = _valid_img_p if (bg_mode == "ai_photo" and _valid_img_p) else None
-        _scene_obj = m.get("scene") if isinstance(m.get("scene"), dict) else {}
-        _map_resolved = resolve_map_scene({
-            "location_key": _scene_obj.get("location_key") or _scene_obj.get("location") or req_data.get("topic", ""),
-            "topic_type": _scene_obj.get("topic_type") or output_mode,
-        })
-        if _map_resolved.get("icon_path") and not _scene_obj.get("icon_path"):
-            _scene_obj["icon_path"] = _map_resolved["icon_path"]
-            if enable_subtitle:
-                    create_karaoke_ass_subtitle(m["nar_txt"], m["dur"], m["ass_p"], m["word_timings"], language, vid_w, vid_h, subtitle_style=subtitle_style, secondary_text=m["sec_txt"])
-                    is_human_poster = (output_mode == "ai_poster" and use_bg_img is not None)
-                    ok = render_svg_motion_scene(
-                    m["audio_p"],
-                    m["ass_p"] if enable_subtitle else None,
-                    m["clip_p"],
-                    m["dur"],
-                    vid_w,
-                    vid_h,
-                    characters=m["chars"],
-                    custom_scene_svg=str(m["scene"].get("scene_svg", "")),
-                    scene_idx=idx,
-                    logo_path=logo_path,
-                    logo_position=req_data.get("logo_position", "top-right"),
-                    bg_img_path=use_bg_img,
-                    hide_svg_chars=is_human_poster,
-                    art_style=art_style,
-                )
-            if not ok:
-                raise RuntimeError(f"Render បរាជ័យនៅឈុតទី {idx + 1}")
-            _m = locals().get('m') or locals().get('_scene_obj') or {}
-            _clip = _m.get('clip_p') if isinstance(_m, dict) else getattr(_m, 'clip_p', '')
-            return idx, _clip
+            idx = m["idx"]
+            _raw_img_p = m.get("img_p")
+            _valid_img_p = _raw_img_p if (isinstance(_raw_img_p, str) and os.path.exists(_raw_img_p) and is_valid_image_file(_raw_img_p)) else None
+            use_bg_img = _valid_img_p if (bg_mode == "ai_photo" and _valid_img_p) else None
+            _scene_obj = m.get("scene") if isinstance(m.get("scene"), dict) else {}
+            _map_resolved = resolve_map_scene({
+                "location_key": _scene_obj.get("location_key") or _scene_obj.get("location") or req_data.get("topic", ""),
+                "topic_type": _scene_obj.get("topic_type") or output_mode,
+            })
+            if _map_resolved.get("icon_path") and not _scene_obj.get("icon_path"):
+                _scene_obj["icon_path"] = _map_resolved["icon_path"]
+                if enable_subtitle:
+                        create_karaoke_ass_subtitle(m["nar_txt"], m["dur"], m["ass_p"], m["word_timings"], language, vid_w, vid_h, subtitle_style=subtitle_style, secondary_text=m["sec_txt"])
+                        is_human_poster = (output_mode == "ai_poster" and use_bg_img is not None)
+                        ok = render_svg_motion_scene(
+                        m["audio_p"],
+                        m["ass_p"] if enable_subtitle else None,
+                        m["clip_p"],
+                        m["dur"],
+                        vid_w,
+                        vid_h,
+                        characters=m["chars"],
+                        custom_scene_svg=str(m["scene"].get("scene_svg", "")),
+                        scene_idx=idx,
+                        logo_path=logo_path,
+                        logo_position=req_data.get("logo_position", "top-right"),
+                        bg_img_path=use_bg_img,
+                        hide_svg_chars=is_human_poster,
+                        art_style=art_style,
+                    )
+                if not ok:
+                    raise RuntimeError(f"Render បរាជ័យនៅឈុតទី {idx + 1}")
+                _m = locals().get('m') or locals().get('_scene_obj') or {}
+                _clip = _m.get('clip_p') if isinstance(_m, dict) else getattr(_m, 'clip_p', '')
+                return idx, _clip
 
-        done_count = 0
-        clip_map = {}
+            done_count = 0
+            clip_map = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
             # _fix_m_meta
             if 'scene_meta' not in locals() or not isinstance(scene_meta, list):
