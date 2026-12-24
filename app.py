@@ -6230,7 +6230,9 @@ def process_video_job(job_id: str, req_data: dict):
                 )
             if not ok:
                 raise RuntimeError(f"Render បរាជ័យនៅឈុតទី {idx + 1}")
-            return idx, m["clip_p"]
+            _m = locals().get('m') or locals().get('_scene_obj') or {}
+            _clip = _m.get('clip_p') if isinstance(_m, dict) else getattr(_m, 'clip_p', '')
+            return idx, _clip
 
         done_count = 0
         clip_map = {}
