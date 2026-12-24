@@ -22,6 +22,7 @@ DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR / "storage"))
 OUTPUT_DIR = DATA_DIR / "outputs"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+Path("/outputs").mkdir(exist_ok=True)  # finished videos and uploads
 
 JOBS_FILE = DATA_DIR / "jobs_db.json"
 LICENSES_FILE = DATA_DIR / "licenses_db.json"
@@ -1813,9 +1814,14 @@ svg#stage{{width:{width}px;height:{height}px;display:block;}}
 </body></html>"""
 
 
+# One scene at a time across all jobs: parallel Chromium renders run out of memory on a 1 GB instance.
+_RENDER_SLOTS = threading.Semaphore(max(1, int(os.getenv("RENDER_WORKERS", "1"))))
+
+
 def _with_scene_error(render, scene_meta: dict, label: str):
     try:
-        return render(scene_meta)
+        with _RENDER_SLOTS:
+            return render(scene_meta)
     except Exception as e:
         raise RuntimeError(f"{label} បរាជ័យនៅឈុតទី {scene_meta['idx'] + 1}: {type(e).__name__}: {e}") from e
 
@@ -2241,6 +2247,7 @@ def render_history_doc_scene(
     logo_position: str = "top-right",
     bg_img_path: Optional[str] = None,
 ) -> bool:
+    proc = None
     try:
         from playwright.sync_api import sync_playwright
         fps = 16
@@ -2296,7 +2303,116 @@ def render_history_doc_scene(
     except Exception as e:
         print(f"[History Doc Render Error] {e}")
         traceback.print_exc()
-        raise
+        if proc and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        print(f"[History Doc Fallback s={scene_idx}] rendering a still frame with Pillow/ffmpeg")
+        return _render_history_doc_fallback(
+            audio_path, out_path, duration, width, height, scene, scene_idx, topic,
+            language=language, enable_subtitle=enable_subtitle, enable_dual_subtitle=enable_dual_subtitle,
+            logo_path=logo_path, logo_position=logo_position, bg_img_path=bg_img_path,
+        )
+
+
+def _render_history_doc_fallback(
+    audio_path: str,
+    out_path: str,
+    duration: float,
+    width: int,
+    height: int,
+    scene: dict,
+    scene_idx: int,
+    topic: str,
+    language: str = "km",
+    enable_subtitle: bool = True,
+    enable_dual_subtitle: bool = True,
+    logo_path: Optional[str] = None,
+    logo_position: str = "top-right",
+    bg_img_path: Optional[str] = None,
+) -> bool:
+    """Documentary scene without a browser: Pillow draws the background, libass draws the (Khmer) text."""
+    from PIL import Image, ImageDraw, ImageEnhance, ImageOps
+
+    if bg_img_path and os.path.exists(bg_img_path):
+        bg = ImageOps.fit(Image.open(bg_img_path).convert("RGB"), (width, height))
+        bg = ImageEnhance.Brightness(bg).enhance(0.6)
+    else:
+        bg = Image.new("RGB", (width, height))
+        draw = ImageDraw.Draw(bg)
+        for y in range(height):
+            t = y / height
+            draw.line([(0, y), (width, y)], fill=(int(34 - 24 * t), int(24 - 14 * t), int(30 - 16 * t)))
+        for y in (int(height * 0.28), int(height * 0.60)):
+            draw.rectangle([int(width * 0.2), y, int(width * 0.8), y + 3], fill=(245, 158, 11))
+    bg_png, ass_path = out_path + ".bg.png", out_path + ".ass"
+    bg.save(bg_png)
+
+    def clean(value) -> str:
+        return re.sub(r"[{}\\\s]+", " ", str(value or "")).strip()
+
+    def stamp(sec: float) -> str:
+        cs = int(round(sec * 100))
+        return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+    place = re.sub(r"^(?:ប្រវត្តិ(?:សាស្ត្រ)?|history\s+of)\s*", "", clean(topic), flags=re.IGNORECASE) or clean(topic)
+    if language == "en":
+        main = scene.get("narration_en") or scene.get("narration") or scene.get("narration_km")
+        second = scene.get("narration_km")
+    else:
+        main = scene.get("narration_km") or scene.get("narration")
+        second = scene.get("narration_en")
+    title = clean(scene.get("doc_main_title")) or place[:36]
+    chapter = clean(scene.get("chapter_title"))
+    unit = min(width, height)
+    wide = width > height
+
+    def style(name: str, size: int, colour: str, align: int, margin_v: int) -> str:
+        return f"Style: {name},Noto Sans Khmer,{size},{colour},&H000000FF,&H00101010,&H80000000,1,0,0,0,100,100,0,0,1,2,1,{align},30,30,{margin_v},1"
+
+    events = []
+
+    def event(start: float, end: float, name: str, text: str) -> None:
+        events.append(f"Dialogue: 0,{stamp(start)},{stamp(end)},{name},,0,0,0,,{text}")
+
+    event(0, duration, "Title", title)
+    if chapter:
+        event(0, duration, "Chapter", chapter)
+    if enable_subtitle:
+        for text, name, limit in ((main, "Caption", 60 if wide else 34), (second if enable_dual_subtitle else "", "Second", 80 if wide else 44)):
+            pages = _split_doc_caption_pages(clean(text), language=language, is_wide=wide, max_chars_override=limit) if clean(text) else []
+            total = sum(len(p) for p in pages) or 1
+            start = 0.0
+            for page in pages:
+                end = start + duration * len(page) / total
+                event(start, end, name, clean(page))
+                start = end
+
+    ass = "\n".join(
+        ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}", "", "[V4+ Styles]",
+         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+         style("Title", unit // 14, "&H000B9EF5", 5, 0),
+         style("Chapter", unit // 28, "&H00FFFFFF", 8, height // 14),
+         style("Caption", unit // 22, "&H00FFFFFF", 2, height // 8),
+         style("Second", unit // 32, "&H008AE6FD", 2, height // 20),
+         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"] + events
+    )
+    Path(ass_path).write_text(ass, encoding="utf-8")
+
+    cmd = ["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", "16", "-i", bg_png, "-i", audio_path]
+    graph = f"[0:v]ass={ass_path}[v]"
+    if logo_path and os.path.exists(logo_path):
+        cmd.extend(["-i", logo_path])
+        x = "20" if logo_position.endswith("left") else "W-w-20"
+        y = "20" if logo_position.startswith("top") else "H-h-20"
+        graph = f"[0:v]ass={ass_path}[t];[t][2:v]overlay={x}:{y}[v]"
+    cmd.extend(["-filter_complex", graph, "-map", "[v]", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast",
+                "-tune", "stillimage", "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                "-t", str(duration), out_path])
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    _, err = proc.communicate(timeout=600)
+    if proc.returncode != 0 or not os.path.exists(out_path):
+        raise RuntimeError(f"ffmpeg rc={proc.returncode}: {err.decode('utf-8', errors='ignore')[-300:]}")
+    return True
 
 
 def _build_map_explainer_html(
