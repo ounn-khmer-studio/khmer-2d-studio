@@ -6135,6 +6135,25 @@ def process_video_job(job_id: str, req_data: dict):
             job_photo_lock = asyncio.Lock()
             job_used_urls: set[str] = set()
             async def _prep_one(m):
+                # _m_safe guard
+                if not isinstance(m, dict):
+                    m = {}
+                m.setdefault('nar_txt', '')
+                m.setdefault('scene_voice', '')
+                m.setdefault('audio_p', '')
+                m.setdefault('tts_rate', '+0%')
+                m.setdefault('tts_pitch', '+0Hz')
+                m.setdefault('af_filter', '')
+                m.setdefault('idx', 0)
+                m.setdefault('scene', {})
+                if not isinstance(m.get('scene'), dict):
+                    m['scene'] = {}
+                m['scene'].setdefault('image_prompt_en', '')
+                m['scene'].setdefault('setting_en', '')
+                m['scene'].setdefault('wiki_query', '')
+                m['scene'].setdefault('lead_char', {})
+                if not isinstance(m['scene'].get('lead_char'), dict):
+                    m['scene']['lead_char'] = {}
                 async with sem:
                     tasks = [generate_khmer_tts(m["nar_txt"], m["scene_voice"], m["audio_p"], rate=m["tts_rate"], pitch=m["tts_pitch"], af_filter=m["af_filter"])]
                     if bg_mode == "ai_photo":
