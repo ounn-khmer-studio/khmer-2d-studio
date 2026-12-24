@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D AI Video Studio</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Khmer:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; font-family: 'Noto Sans Khmer', sans-serif; }
+    body {
+      margin: 0;
+      padding: 16px 12px 48px;
+      background: #090d16;
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+    }
+    .app-wrap {
+      width: 100%;
+      max-width: 560px;
+      background: #111827;
+      border: 1px solid #263248;
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .lang-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .lang-btn {
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #e2e8f0;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .lang-btn.active {
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      color: #fff;
+      border-color: #f87171;
+    }
+    .section-box {
+      background: #172033;
+      border: 1px solid #2a3954;
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fbbf24;
+      margin-bottom: 6px;
+    }
+    .label-row label { margin-bottom: 0; }
+    .saved-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #14532d;
+      color: #86efac;
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    .saved-badge.show { opacity: 1; }
+    textarea, input[type="text"], input[type="password"], select {
+      width: 100%;
+      background: #0b1220;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      outline: none;
+    }
+    textarea { min-height: 78px; resize: vertical; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .preset-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .preset-card {
+      background: #0f172a;
+      border: 1.5px solid #334155;
+      border-radius: 12px;
+      padding: 10px;
+      text-align: center;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .preset-card.selected {
+      border-color: #ef4444;
+      background: rgba(239, 68, 68, 0.14);
+    }
+    .preset-title { font-size: 13px; font-weight: 700; color: #f8fafc; }
+    .preset-sub { font-size: 11px; color: #94a3b8; margin-top: 3px; }
+    .btn {
+      width: 100%;
+      padding: 12px 14px;
+      border: none;
+      border-radius: 11px;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+      margin-top: 8px;
+    }
+    .btn-red { background: linear-gradient(135deg, #ef4444, #b91c1c); color: #fff; }
+    .btn-blue { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; }
+    .btn-gold { background: linear-gradient(135deg, #f59e0b, #d97706); color: #111827; }
+    .btn-green { background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; }
+    .btn-map {
+      background: linear-gradient(135deg, #38bdf8, #0284c7);
+      color: #082f49;
+      margin-top: 6px;
+    }
+    .btn-admin-link {
+      display: block;
+      width: 100%;
+      margin-top: 12px;
+      padding: 11px 14px;
+      border-radius: 11px;
+      text-align: center;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 13px;
+      color: #facc15;
+      background: #1e293b;
+      border: 1px solid #475569;
+    }
+    .map-zone {
+      margin-top: 18px;
+      padding: 14px;
+      border-radius: 14px;
+      background: rgba(14, 116, 144, 0.16);
+      border: 1.5px solid #38bdf8;
+    }
+    .map-zone-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #38bdf8;
+      margin-bottom: 4px;
+    }
+    .map-zone-desc {
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-bottom: 10px;
+      line-height: 1.5;
+    }
+    .status-box {
+      margin-top: 14px;
+      background: #0b1220;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 12px;
+      display: none;
+    }
+    .progress-bar {
+      width: 100%;
+      height: 10px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 8px 0;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #22c55e, #eab308);
+      transition: width 0.3s;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-wrap">
+    <div class="lang-bar">
+      <button type="button" id="btnLangKm" class="lang-btn active" onclick="setLanguage('km')">🇰🇭 ភាសាខ្មែរ (Khmer)</button>
+      <button type="button" id="btnLangEn" class="lang-btn" onclick="setLanguage('en')">🇺🇸 ភាសាអង់គ្លេស (English)</button>
+    </div>
+
+    <div class="section-box">
+      <label id="lblTopic" for="topic">ប្រធានបទ ឬ សាច់រឿង</label>
+      <textarea id="topic" placeholder="ឧទាហរណ៍៖ និទានរឿងកំប្លែង ៣ នាទីសម្រាប់អ្នកចាប់ផ្តើម..."></textarea>
+    </div>
+
+    <div class="section-box">
+      <div class="grid-2">
+        <div>
+          <label id="lblSub" for="enableSubtitle">អក្សររត់ (Subtitle)</label>
+          <select id="enableSubtitle">
+            <option value="true" selected>បើក Subtitle</option>
+            <option value="false">បិទ Subtitle</option>
+          </select>
+        </div>
+        <div>
+          <label id="lblAspect" for="aspectRatio">ទំហំវីដេអូ</label>
+          <select id="aspectRatio">
+            <option value="16:9" selected>ផ្តេក 16:9 (YouTube/FB)</option>
+            <option value="9:16">បញ្ឈរ 9:16 (TikTok/Reels)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-top: 10px;">
+        <div>
+          <label id="lblDur" for="durationMinutes">រយៈពេលវីដេអូ</label>
+          <select id="durationMinutes">
+            <option value="1" selected>១ នាទី (សាកល្បង)</option>
+            <option value="2">២ នាទី</option>
+            <option value="3">៣ នាទី</option>
+            <option value="5">៥ នាទី</option>
+          </select>
+        </div>
+        <div>
+          <label id="lblVoice" for="voiceSelect">សំឡេងនិយាយវីដេអូ</label>
+          <select id="voiceSelect">
+            <option value="auto" selected>ប្រុស+ស្រី (តាមតួអង្គ)</option>
+            <option value="km-KH-PisethNeural">ប្រុស (Piseth - ខ្មែរ)</option>
+            <option value="km-KH-SreymomNeural">ស្រី (Sreymom - ខ្មែរ)</option>
+            <option value="en-US-AndrewNeural">Male (Andrew - English)</option>
+            <option value="en-US-AvaNeural">Female (Ava - English)</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top: 10px;">
+        <label id="lblRes" for="resolution">គុណភាពរូបភាព (Resolution)</label>
+        <select id="resolution">
+          <option value="720p" selected>720p HD (លឿនបំផុត)</option>
+          <option value="1080p">1080p Full HD</option>
+          <option value="4k">4K UHD</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section-box">
+      <label id="lblPreset">ជ្រើសរើសម៉ូដតួអង្គ (Character Style — សាច់រឿង)</label>
+      <div class="preset-grid">
+        <div class="preset-card selected" data-preset="stickman_viral" onclick="selectPreset(this)">
+          <div class="preset-title">🔥 Stickman Viral</div>
+          <div class="preset-sub">ក្បាលស សក់ញ៉ាញ់ + អាវក្រហម</div>
+        </div>
+        <div class="preset-card" data-preset="stickman_officer" onclick="selectPreset(this)">
+          <div class="preset-title">👮 Stickman ឯកសណ្ឋាន</div>
+          <div class="preset-sub">ពាក់មួក + អាវឯកសណ្ឋាន</div>
+        </div>
+        <div class="preset-card" data-preset="stickman_casual" onclick="selectPreset(this)">
+          <div class="preset-title">🧢 Stickman ធម្មតា</div>
+          <div class="preset-sub">មួកចាក់ + អាវយឺតបៃតង</div>
+        </div>
+        <div class="preset-card" data-preset="classic" onclick="selectPreset(this)">
+          <div class="preset-title">🧑 តួអង្គ 2D (Classic)</div>
+          <div class="preset-sub">ទម្រង់តួអង្គ 2D ដើម</div>
+        </div>
+      </div>
+
+      <div style="margin-top: 10px;">
+        <label id="lblStyle" for="characterStyle">លក្ខណៈតួអង្គ 2D (បន្ថែម)</label>
+        <input id="characterStyle" type="text" value="2D flat cartoon stickman animation style, expressive gestures, multi-character interaction" />
+      </div>
+    </div>
+
+    <div class="section-box">
+      <label id="lblLogo" for="logoFile">ដាក់ឡូហ្គោលើវីដេអូ (Logo Watermark — ជម្រើសបន្ថែម)</label>
+      <input id="logoFile" type="file" accept="image/*" onchange="handleLogoUpload(event)" />
+      <div class="grid-2" style="margin-top: 10px;">
+        <div>
+          <label for="logoPosition">ទីតាំងឡូហ្គោ</label>
+          <select id="logoPosition">
+            <option value="top-right" selected>ជ្រុងលើ-ស្តាំ</option>
+            <option value="top-left">ជ្រុងលើ-ឆ្វេង</option>
+            <option value="bottom-right">ជ្រុងក្រោម-ស្តាំ</option>
+            <option value="bottom-left">ជ្រុងក្រោម-ឆ្វេង</option>
+          </select>
+        </div>
+        <div>
+          <label for="logoSize">ទំហំឡូហ្គោ</label>
+          <select id="logoSize">
+            <option value="small">តូច</option>
+            <option value="medium" selected>មធ្យម (ល្មម)</option>
+            <option value="large">ធំ</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- ផ្នែកកូដប្រើប្រាស់ និង API Keys (រក្សាទុកស្វ័យប្រវត្តិ) -->
+    <div class="section-box">
+      <div class="label-row">
+        <label for="accessCode">🔑 កូដប្រើប្រាស់ និង Gemini API Key ផ្ទាល់ខ្លួន</label>
+        <span id="savedBadge" class="saved-badge">✓ បានរក្សាទុក</span>
+      </div>
+      <input id="accessCode" type="text" autocomplete="off" placeholder="បញ្ចូល Access Code ឬ កូដភ្ញៀវ (ទុកទទេបានបើតេស្តផ្ទាល់ខ្លួន)..." oninput="saveKeysToLocal()" />
+
+      <div style="margin-top: 10px;">
+        <label for="geminiApiKey">✨ Gemini API Key</label>
+        <input id="geminiApiKey" type="password" autocomplete="new-password" placeholder="បញ្ចូល Gemini API Key..." oninput="saveKeysToLocal()" />
+      </div>
+
+      <div style="margin-top: 10px;">
+        <label for="falApiKey">🎨 Fal.ai API Key (ជម្រើសបន្ថែម — មិនបាច់ដាក់ក៏បាន)</label>
+        <input id="falApiKey" type="password" autocomplete="new-password" placeholder="បញ្ចូល Fal.ai Key (Optional)..." oninput="saveKeysToLocal()" />
+      </div>
+
+      <div class="grid-2" style="margin-top: 10px;">
+        <input id="elevenlabsApiKey" type="password" autocomplete="new-password" placeholder="ElevenLabs API Key (Optional)" oninput="saveKeysToLocal()" />
+        <input id="cloneVoiceId" type="text" autocomplete="off" placeholder="Voice ID (e.g. pNInz6obpgDQGcFmaJgB)" oninput="saveKeysToLocal()" />
+      </div>
+    </div>
+
+    <!-- ប៊ូតុងបង្កើតវីដេអូសាច់រឿង ៣ ប្រភេទ -->
+    <button type="button" class="btn btn-red" onclick="startVideoJob('normal')">១. បង្កើតវីដេអូ (សំឡេង AI ធម្មតា)</button>
+    <button type="button" class="btn btn-blue" onclick="startVideoJob('human_clone')">២. បង្កើតវីដេអូ (សំឡេងក្លូនមនុស្ស)</button>
+    <button type="button" class="btn btn-gold" onclick="startVideoJob('storytelling_clone')">៣. បង្កើតវីដេអូ (សំឡេងកូនបែបរឿងនិទាន)</button>
+
+    <!-- ផ្នែកដាច់ដោយឡែកសម្រាប់បង្កើតវីដេអូផែនទី & ពន្យល់ (Map Mode) -->
+    <div class="map-zone">
+      <div id="mapTitle" class="map-zone-title">🗺️ ផ្នែកដាច់ដោយឡែក៖ វីដេអូផែនទី & កំណត់មុំទីតាំង (Map Mode)</div>
+      <div id="mapDesc" class="map-zone-desc">
+        បង្កើតវីដេអូផែនទី មានចលនា Zoom/Pan ផ្លាស់ប្តូរពណ៌តំបន់ កំណត់ទីតាំង/មុំកាមេរ៉ា និងតួអង្គ Chibi ស្មើមាត់សំឡេង & Subtitle (ប្រើបានទាំងភាសាខ្មែរ និងអង់គ្លេស)។
+      </div>
+      <button type="button" id="btnMapMode" class="btn btn-map" onclick="startMapModeJob()">
+        🗺️ បង្កើតវីដេអូផែនទី (Map Explainer)
+      </button>
+    </div>
+
+    <a href="/admin" class="btn-admin-link">🔐 បើកផ្ទាំងគ្រប់គ្រង Admin Panel (/admin)</a>
+
+    <div id="statusBox" class="status-box">
+      <div id="statusMsg" style="font-size: 13px; font-weight: 700; color: #facc15;">កំពុងដំណើរការ...</div>
+      <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+      <div id="downloadWrap" style="display: none; margin-top: 8px;">
+        <a id="downloadLink" href="#" download class="btn btn-green" style="display: block; text-align: center; text-decoration: none;">⬇️ ទាញយកវីដេអូ MP4</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentLang = "km";
+    let selectedPreset = "stickman_viral";
+    window.uploadedLogoBase64 = null;
+
+    const KEY_FIELDS = ["accessCode", "geminiApiKey", "falApiKey", "elevenlabsApiKey", "cloneVoiceId"];
+
+    function loadSavedKeys() {
+      let hasAny = false;
+      KEY_FIELDS.forEach(id => {
+        const val = localStorage.getItem("kh2d_" + id);
+        if (val) {
+          document.getElementById(id).value = val;
+          hasAny = true;
+        }
+      });
+      if (hasAny) {
+        document.getElementById("savedBadge").classList.add("show");
+      }
+    }
+
+    function saveKeysToLocal() {
+      KEY_FIELDS.forEach(id => {
+        localStorage.setItem("kh2d_" + id, document.getElementById(id).value.trim());
+      });
+      document.getElementById("savedBadge").classList.add("show");
+    }
+
+    function setLanguage(lang) {
+      currentLang = lang;
+      document.getElementById("btnLangKm").classList.toggle("active", lang === "km");
+      document.getElementById("btnLangEn").classList.toggle("active", lang === "en");
+      if (lang === "en") {
+        document.getElementById("lblTopic").textContent = "Topic or Story";
+        document.getElementById("topic").placeholder = "Example: How America bought Louisiana or a funny 3-minute story...";
+        document.getElementById("mapTitle").textContent = "🗺️ Separate Section: Map & Camera Location Video (Map Mode)";
+        document.getElementById("mapDesc").textContent = "Create map explainer videos with camera zoom/pan, territory highlight, pins, and synced lip-sync & subtitles (Khmer & English).";
+        document.getElementById("btnMapMode").textContent = "🗺️ Generate Map Explainer Video";
+      } else {
+        document.getElementById("lblTopic").textContent = "ប្រធានបទ ឬ សាច់រឿង";
+        document.getElementById("topic").placeholder = "ឧទាហរណ៍៖ និទានរឿងកំប្លែង ៣ នាទីសម្រាប់អ្នកចាប់ផ្តើម...";
+        document.getElementById("mapTitle").textContent = "🗺️ ផ្នែកដាច់ដោយឡែក៖ វីដេអូផែនទី & កំណត់មុំទីតាំង (Map Mode)";
+        document.getElementById("mapDesc").textContent = "បង្កើតវីដេអូផែនទី មានចលនា Zoom/Pan ផ្លាស់ប្តូរពណ៌តំបន់ កំណត់ទីតាំង/មុំកាមេរ៉ា និងតួអង្គ Chibi ស្មើមាត់សំឡេង & Subtitle (ប្រើបានទាំងភាសាខ្មែរ និងអង់គ្លេស)។";
+        document.getElementById("btnMapMode").textContent = "🗺️ បង្កើតវីដេអូផែនទី (Map Explainer)";
+      }
+    }
+
+    function selectPreset(el) {
+      document.querySelectorAll(".preset-card").forEach(c => c.classList.remove("selected"));
+      el.classList.add("selected");
+      selectedPreset = el.getAttribute("data-preset") || "stickman_viral";
+    }
+
+    function handleLogoUpload(e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) { window.uploadedLogoBase64 = null; return; }
+      const reader = new FileReader();
+      reader.onload = () => { window.uploadedLogoBase64 = reader.result; };
+      reader.readAsDataURL(file);
+    }
+
+    function buildPayload(voiceModeType, overridePreset = null) {
+      saveKeysToLocal();
+      return {
+        topic: document.getElementById("topic").value.trim(),
+        language: currentLang,
+        duration_minutes: parseInt(document.getElementById("durationMinutes").value, 10) || 1,
+        voice: document.getElementById("voiceSelect").value,
+        voice_mode_type: voiceModeType,
+        elevenlabs_api_key: document.getElementById("elevenlabsApiKey").value.trim() || null,
+        clone_voice_id: document.getElementById("cloneVoiceId").value.trim() || null,
+        character_style: document.getElementById("characterStyle").value.trim(),
+        character_preset: overridePreset || selectedPreset,
+        enable_subtitle: document.getElementById("enableSubtitle").value === "true",
+        aspect_ratio: document.getElementById("aspectRatio").value,
+        resolution: document.getElementById("resolution").value,
+        logo_base64: window.uploadedLogoBase64,
+        logo_position: document.getElementById("logoPosition").value,
+        logo_size: document.getElementById("logoSize").value,
+        gemini_api_key: document.getElementById("geminiApiKey").value.trim() || null,
+        fal_api_key: document.getElementById("falApiKey").value.trim() || null,
+        access_code: document.getElementById("accessCode").value.trim() || null,
+      };
+    }
+
+    async function submitJob(payload) {
+      if (!payload.topic) {
+        alert(currentLang === "en" ? "Please enter a topic first!" : "សូមបញ្ចូលប្រធានបទជាមុនសិន!");
+        return;
+      }
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.detail || "Error starting job");
+        return;
+      }
+      document.getElementById("statusBox").style.display = "block";
+      document.getElementById("downloadWrap").style.display = "none";
+      pollJobStatus(data.job_id);
+    }
+
+    function startVideoJob(voiceModeType) {
+      submitJob(buildPayload(voiceModeType, null));
+    }
+
+    function startMapModeJob() {
+      const voiceModeType = document.getElementById("voiceSelect").value.startsWith("en-") ? "normal" : "storytelling_clone";
+      submitJob(buildPayload(voiceModeType, "map_explainer"));
+    }
+
+    async function pollJobStatus(jobId) {
+      const timer = setInterval(async () => {
+        try {
+          const r = await fetch(`/api/status/${jobId}`);
+          const st = await r.json();
+          document.getElementById("statusMsg").textContent = st.message || st.status;
+          document.getElementById("progressFill").style.width = `${st.progress || 0}%`;
+          if (st.status === "completed") {
+            clearInterval(timer);
+            const link = document.getElementById("downloadLink");
+            link.href = `/api/download/${jobId}`;
+            document.getElementById("downloadWrap").style.display = "block";
+          } else if (st.status === "failed") {
+            clearInterval(timer);
+            alert(st.message || "Failed");
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      }, 2500);
+    }
+
+    window.addEventListener("DOMContentLoaded", loadSavedKeys);
+  </script>
+</body>
+</html>
