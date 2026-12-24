@@ -1,4 +1,5 @@
 import threading
+import traceback
 import asyncio, base64, hmac, concurrent.futures, io, json, math, os, random, re, secrets, subprocess, time, urllib.parse, uuid, wave
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -1812,6 +1813,22 @@ svg#stage{{width:{width}px;height:{height}px;display:block;}}
 </body></html>"""
 
 
+def _with_scene_error(render, scene_meta: dict, label: str):
+    try:
+        return render(scene_meta)
+    except Exception as e:
+        raise RuntimeError(f"{label} បរាជ័យនៅឈុតទី {scene_meta['idx'] + 1}: {type(e).__name__}: {e}") from e
+
+
+def _require_ffmpeg_output(proc, out_path: str, min_bytes: int) -> None:
+    rc = proc.wait()
+    if rc != 0:
+        err_tail = (proc.stderr.read() or b"").decode("utf-8", errors="ignore")[-300:]
+        raise RuntimeError(f"ffmpeg rc={rc}: {err_tail}")
+    if not os.path.exists(out_path) or os.path.getsize(out_path) <= min_bytes:
+        raise RuntimeError("ffmpeg produced no video")
+
+
 def render_svg_motion_scene(audio_path: str, ass_path: Optional[str], out_path: str, duration: float, width: int, height: int, characters: list, custom_scene_svg: str = "", scene_idx: int = 0, logo_path: Optional[str] = None, logo_position: str = "top-right", bg_img_path: Optional[str] = None, hide_svg_chars: bool = False, art_style: str = "modern_2d") -> bool:
     try:
         from playwright.sync_api import sync_playwright
@@ -1855,10 +1872,12 @@ def render_svg_motion_scene(audio_path: str, ass_path: Optional[str], out_path: 
                 proc.stdin.close()
             except Exception:
                 pass
-        return proc.wait() == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 5000
+        _require_ffmpeg_output(proc, out_path, 5000)
+        return True
     except Exception as e:
         print(f"[SVG Motion Render Error] {e}")
-        return False
+        traceback.print_exc()
+        raise
 
 
 def _split_doc_caption_pages(text: str, language: str = "km", is_wide: bool = False, max_chars_override: Optional[int] = None) -> list[str]:
@@ -2272,10 +2291,12 @@ def render_history_doc_scene(
                 proc.stdin.close()
             except Exception:
                 pass
-        return proc.wait() == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 5000
+        _require_ffmpeg_output(proc, out_path, 5000)
+        return True
     except Exception as e:
         print(f"[History Doc Render Error] {e}")
-        return False
+        traceback.print_exc()
+        raise
 
 
 def _build_map_explainer_html(
@@ -2636,10 +2657,12 @@ def render_map_explainer_scene(
                 proc.stdin.close()
             except Exception:
                 pass
-        return proc.wait() == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 5000
+        _require_ffmpeg_output(proc, out_path, 5000)
+        return True
     except Exception as e:
         print(f"[Map Explainer Render Error] {e}")
-        return False
+        traceback.print_exc()
+        raise
 
 
 def _is_suspect_graphic_or_false_color(pil_im) -> bool:
@@ -5649,18 +5672,12 @@ def render_mv_scene_clip(
                 proc.stdin.close()
             except Exception:
                 pass
-        rc = proc.wait()
-        if rc != 0:
-            err_tail = ""
-            try:
-                err_tail = (proc.stderr.read() or b"").decode("utf-8", errors="ignore")[-240:]
-            except Exception:
-                pass
-            print(f"[MV FFmpeg rc={rc}] {err_tail}")
-        return rc == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 4000
+        _require_ffmpeg_output(proc, out_path, 4000)
+        return True
     except Exception as e:
         print(f"[MV Scene Render Error] {e}")
-        return False
+        traceback.print_exc()
+        raise
 
 
 def _generate_safe_copyright_free_bgm(out_wav_path: str, duration: float = 24.0, mood: str = "calm"):
@@ -5991,7 +6008,7 @@ def process_video_job(job_id: str, req_data: dict):
 
             mv_done = 0
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-                futs = [executor.submit(_render_mv_one, sc) for sc in mv_scenes]
+                futs = [executor.submit(_with_scene_error, _render_mv_one, sc, "MV Render") for sc in mv_scenes]
                 for fut in concurrent.futures.as_completed(futs):
                     r_i, r_p = fut.result()
                     mv_clip_map[r_i] = r_p
@@ -6212,7 +6229,7 @@ def process_video_job(job_id: str, req_data: dict):
         done_count = 0
         clip_map = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-            futures = [executor.submit(_render_one_scene, m) for m in scene_meta]
+            futures = [executor.submit(_with_scene_error, _render_one_scene, m, "Render") for m in scene_meta]
             for fut in concurrent.futures.as_completed(futures):
                 r_idx, r_clip = fut.result()
                 clip_map[r_idx] = r_clip
