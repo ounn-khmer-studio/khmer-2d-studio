@@ -6255,6 +6255,7 @@ def process_video_job(job_id: str, req_data: dict):
 
             done_count = 0
             clip_map = {}
+            return idx, m["clip_p"]
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
             # _fix_m_meta
             if 'scene_meta' not in locals() or not isinstance(scene_meta, list):
